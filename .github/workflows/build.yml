@@ -30,7 +30,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Cross-platform unzip: PowerShell on Windows, unzip on Linux/macOS
+      # Cross-platform unzip + safe merge (не трогаем уже существующий .github)
       - name: Unzip source (if zip present)
         shell: bash
         run: |
@@ -39,20 +39,35 @@ jobs:
             echo "Found BlackFlagLauncher.zip — extracting..."
             case "${{ runner.os }}" in
               Windows)
-                # PowerShell Expand-Archive (built-in on windows-latest)
                 powershell -NoProfile -Command "Expand-Archive -Path 'BlackFlagLauncher.zip' -DestinationPath '.' -Force"
                 ;;
               *)
-                # Linux / macOS runners have unzip
                 unzip -o BlackFlagLauncher.zip
                 ;;
             esac
 
             if [ -d BlackFlagLauncher ]; then
-              # Move contents to repo root (including hidden files)
-              shopt -s dotglob nullglob
-              mv BlackFlagLauncher/* .
-              rmdir BlackFlagLauncher 2>/dev/null || rm -rf BlackFlagLauncher
+              echo "Merging BlackFlagLauncher/ into repo root..."
+              # Копируем всё, кроме .github (workflow уже в репо)
+              if command -v rsync >/dev/null 2>&1; then
+                rsync -a --exclude='.github' BlackFlagLauncher/ ./
+              else
+                shopt -s dotglob nullglob
+                for item in BlackFlagLauncher/*; do
+                  name=$(basename "$item")
+                  if [ "$name" = ".github" ]; then
+                    echo "Skip .github (already in repo)"
+                    continue
+                  fi
+                  if [ -d "$item" ]; then
+                    mkdir -p "./$name"
+                    cp -R "$item"/. "./$name/" 2>/dev/null || cp -R "$item"/* "./$name/" 2>/dev/null || true
+                  else
+                    cp -f "$item" "./$name"
+                  fi
+                done
+              fi
+              rm -rf BlackFlagLauncher
             fi
           fi
 
