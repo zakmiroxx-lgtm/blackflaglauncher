@@ -30,20 +30,38 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      # Если в корне репо лежит BlackFlagLauncher.zip — распаковываем
+      # Cross-platform unzip: PowerShell on Windows, unzip on Linux/macOS
       - name: Unzip source (if zip present)
         shell: bash
         run: |
+          set -e
           if [ -f BlackFlagLauncher.zip ]; then
             echo "Found BlackFlagLauncher.zip — extracting..."
-            unzip -o BlackFlagLauncher.zip
+            case "${{ runner.os }}" in
+              Windows)
+                # PowerShell Expand-Archive (built-in on windows-latest)
+                powershell -NoProfile -Command "Expand-Archive -Path 'BlackFlagLauncher.zip' -DestinationPath '.' -Force"
+                ;;
+              *)
+                # Linux / macOS runners have unzip
+                unzip -o BlackFlagLauncher.zip
+                ;;
+            esac
+
             if [ -d BlackFlagLauncher ]; then
-              shopt -s dotglob
+              # Move contents to repo root (including hidden files)
+              shopt -s dotglob nullglob
               mv BlackFlagLauncher/* .
               rmdir BlackFlagLauncher 2>/dev/null || rm -rf BlackFlagLauncher
             fi
           fi
-          test -f package.json || { echo "ERROR: package.json not found"; ls -la; exit 1; }
+
+          if [ ! -f package.json ]; then
+            echo "ERROR: package.json not found after unzip"
+            ls -la
+            exit 1
+          fi
+          echo "Working tree ready:"
           ls -la
 
       - name: Setup Node.js
@@ -57,6 +75,7 @@ jobs:
 
       - name: Build (Windows)
         if: matrix.platform == 'win'
+        shell: bash
         run: npm run build:win
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
